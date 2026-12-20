@@ -794,6 +794,17 @@ impl Renderer {
         command: &str,
         phase: Option<HudPhase>,
     ) -> Result<Pixmap, OverlayError> {
+        self.pill_with_status(state, layout, command, phase, None)
+    }
+
+    pub(super) fn pill_with_status(
+        &mut self,
+        state: &PillState,
+        layout: &PillLayout,
+        command: &str,
+        phase: Option<HudPhase>,
+        status: Option<&str>,
+    ) -> Result<Pixmap, OverlayError> {
         use MsgKey::*;
         let s = layout.scale;
         let px = |n: f32| (s * n).round() as u32;
@@ -1065,7 +1076,7 @@ impl Renderer {
                 self.wrapped(
                     &mut p,
                     layout.status,
-                    c.text(key),
+                    status.unwrap_or(c.text(key)),
                     s,
                     Weight::SEMIBOLD,
                     Align::Left,

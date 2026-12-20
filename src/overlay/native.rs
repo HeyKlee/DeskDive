@@ -1042,7 +1042,7 @@ impl<S: Surfaces> Hud<S> {
                     }
                     true
                 }
-                HudCueKind::Phase(_) | HudCueKind::ActionFinished => true,
+                HudCueKind::Phase(_) | HudCueKind::Status(_) | HudCueKind::ActionFinished => true,
                 _ => false,
             };
             self.animation.accept(
@@ -1186,7 +1186,7 @@ impl<S: Surfaces> Hud<S> {
 
     fn paint(&mut self, now: Instant, repaint: bool, full: bool) -> ResultOf<()> {
         let retired = self.retire_cues();
-        let expired = self.animation.expire_phase(now);
+        let expired = self.animation.expire_phase(now) || self.animation.expire_status(now);
         if expired && self.chrome.compact {
             self.chrome.motion.request_frame(now);
         }
@@ -1249,10 +1249,14 @@ impl<S: Surfaces> Hud<S> {
                 PillState::Listening => &self.animation.partial,
                 _ => "",
             };
-            self.pill = Some(
-                self.renderer
-                    .pill(state, layout, text, self.animation.phase())?,
-            );
+            let status = self.animation.status().map(str::to_owned);
+            self.pill = Some(self.renderer.pill_with_status(
+                state,
+                layout,
+                text,
+                self.animation.phase(),
+                status.as_deref(),
+            )?);
         }
         let partial = self.windows.supports_partial_canvas_updates();
         let mut cues = self.animation.cues(now, partial);

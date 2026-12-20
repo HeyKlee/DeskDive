@@ -59,6 +59,7 @@ impl Owner {
 
     pub(super) async fn settle_turn(&mut self) {
         let was_running = self.status.state == Running;
+        let elapsed_ms = self.turn_elapsed_ms();
         if was_running {
             if self.speech.is_some() {
                 self.status.state = Listening;
@@ -66,6 +67,10 @@ impl Owner {
                 self.status.state = Ready;
                 self.listen();
             }
+        }
+        if was_running && let Some(elapsed_ms) = elapsed_ms {
+            self.feedback()
+                .send(HudCueKind::Status(HudStatus::Finished { elapsed_ms }));
         }
         self.finish_command();
         if was_running
@@ -235,6 +240,12 @@ impl Owner {
         self.status.clone()
     }
 
+    pub(super) fn turn_elapsed_ms(&self) -> Option<u64> {
+        self.turn
+            .as_ref()
+            .map(|turn| Instant::now().duration_since(turn.started).as_millis() as u64)
+    }
+
     // The destination state alone cannot distinguish an explicit model
     // cancellation from a blocked desktop or a failed transport.
     pub(super) async fn interrupt_with(
@@ -242,6 +253,13 @@ impl Owner {
         state: SessionState,
         cause: ControlError,
     ) -> Result<(), ControlError> {
+        let elapsed_ms = self.turn_elapsed_ms();
+        let show_lifecycle = self.hud_command.is_some();
+        let lifecycle: Option<fn(u64) -> HudStatus> = match state {
+            Terminated => Some(|elapsed_ms| HudStatus::Stopped { elapsed_ms }),
+            Paused | Editing => Some(|elapsed_ms| HudStatus::Cancelled { elapsed_ms }),
+            _ => None,
+        };
         if matches!(state, Paused | Terminated | Editing) {
             self.authority.revoke();
             self.voice_grant = None;
@@ -278,6 +296,9 @@ impl Owner {
             self.status.state = Paused;
         }
         self.finish_command();
+        if show_lifecycle && let (Some(elapsed_ms), Some(status)) = (elapsed_ms, lifecycle) {
+            self.feedback().send(HudCueKind::Status(status(elapsed_ms)));
+        }
         // A replacement command draws Running in its cancellable capture job.
         if self.status.state != Running {
             self.present()

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 pub(super) const FRAME: Duration = Duration::from_millis(40);
 type Point = (i32, i32);
 const ACTION_TTL: Duration = Duration::from_secs(2);
+const STATUS_TTL: Duration = Duration::from_secs(2);
 const TRAIL_LIFE: Duration = Duration::from_millis(700);
 const TRAIL_CAPACITY: usize = 64;
 
@@ -207,6 +208,7 @@ pub(in crate::overlay) struct Cues {
 pub(in crate::overlay) struct Animation {
     pub partial: String,
     phase: Option<(HudPhase, Instant)>,
+    status: Option<(String, Instant)>,
     target: Option<(HudTarget, Instant)>,
     finished: Option<Instant>,
     drag: Option<(Point, Point, Instant)>,
@@ -216,6 +218,10 @@ pub(in crate::overlay) struct Animation {
 
 impl Animation {
     pub(super) fn accept(&mut self, state: &PillState, cue: HudCue, partial_canvas: bool) {
+        if let HudCueKind::Status(status) = cue.kind {
+            self.status = Some((status.label(), cue.at));
+            return;
+        }
         if *state == PillState::Listening {
             if let HudCueKind::Partial(text) = cue.kind {
                 self.partial = text;
@@ -226,6 +232,7 @@ impl Animation {
             return;
         }
         match cue.kind {
+            HudCueKind::Status(_) => unreachable!("status cues are handled above"),
             HudCueKind::Partial(_) | HudCueKind::Pointer { .. } => {}
             HudCueKind::Phase(p) => {
                 self.phase = Some((p, cue.at));
@@ -260,9 +267,11 @@ impl Animation {
     }
 
     pub(super) fn finish_turn(&mut self) {
+        let status = self.status.take();
         *self = Self {
             click: self.click,
             shortcut: self.shortcut.take(),
+            status,
             ..Self::default()
         };
     }
@@ -277,12 +286,23 @@ impl Animation {
             .is_some()
     }
 
+    pub(super) fn expire_status(&mut self, now: Instant) -> bool {
+        self.status
+            .take_if(|(_, at)| now.saturating_duration_since(*at) >= STATUS_TTL)
+            .is_some()
+    }
+
+    pub(super) fn status(&self) -> Option<&str> {
+        self.status.as_ref().map(|(text, _)| text.as_str())
+    }
+
     pub(super) fn active(&self) -> bool {
         self.target.is_some()
             || self.click.is_some()
             || self.shortcut.is_some()
             || self.drag.is_some()
             || self.phase.is_some()
+            || self.status.is_some()
     }
 
     pub(super) fn cues(&mut self, now: Instant, animate: bool) -> Cues {
@@ -548,6 +568,7 @@ impl Animation {
             self.shortcut
                 .as_ref()
                 .map(|(_, at)| *at + Duration::from_millis(1100)),
+            self.status.as_ref().map(|(_, at)| *at + STATUS_TTL),
             self.target.map(|(_, at)| {
                 self.finished
                     .map_or(at + ACTION_TTL, |end| impact(end, 220))
@@ -556,5 +577,65 @@ impl Animation {
         .into_iter()
         .flatten()
         .min()
+    }
+}
+
+impl HudStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::Finished { elapsed_ms } => format!("Finished · {elapsed_ms} ms"),
+            Self::Cancelled { elapsed_ms } => format!("Cancelled · {elapsed_ms} ms"),
+            Self::Stopped { elapsed_ms } => format!("Stopped · {elapsed_ms} ms"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    #[test]
+    fn lifecycle_receipt_survives_turn_reset_then_expires() {
+        let now = Instant::now();
+        let mut animation = Animation::default();
+        animation.accept(
+            &PillState::Ready,
+            HudCue {
+                generation_id: 4,
+                seq: 1,
+                at: now,
+                kind: HudCueKind::Status(HudStatus::Finished { elapsed_ms: 123 }),
+            },
+            false,
+        );
+
+        assert_eq!(animation.status(), Some("Finished · 123 ms"));
+        animation.finish_turn();
+        assert_eq!(animation.status(), Some("Finished · 123 ms"));
+        assert!(!animation.expire_status(now + Duration::from_millis(1999)));
+        assert!(animation.expire_status(now + STATUS_TTL));
+        assert_eq!(animation.status(), None);
+    }
+
+    #[test]
+    fn cancellation_and_stop_receipts_include_elapsed_time() {
+        let now = Instant::now();
+        let mut animation = Animation::default();
+        for (status, expected) in [
+            (HudStatus::Cancelled { elapsed_ms: 7 }, "Cancelled · 7 ms"),
+            (HudStatus::Stopped { elapsed_ms: 8 }, "Stopped · 8 ms"),
+        ] {
+            animation.accept(
+                &PillState::Paused,
+                HudCue {
+                    generation_id: 4,
+                    seq: 1,
+                    at: now,
+                    kind: HudCueKind::Status(status),
+                },
+                false,
+            );
+            assert_eq!(animation.status(), Some(expected));
+        }
     }
 }

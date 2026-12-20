@@ -249,12 +249,21 @@ pub struct HudCue {
 pub enum HudCueKind {
     Partial(String),
     Phase(HudPhase),
+    Status(HudStatus),
     Pointer { at: (i32, i32) },
     Target(HudTarget),
     Drag { from: (i32, i32), to: (i32, i32) },
     Click { at: (i32, i32) },
     Shortcut(String),
     ActionFinished,
+}
+
+/// A short lifecycle receipt shown in the live HUD after a turn settles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HudStatus {
+    Finished { elapsed_ms: u64 },
+    Cancelled { elapsed_ms: u64 },
+    Stopped { elapsed_ms: u64 },
 }
 
 // The renderer owns trust and labels. OS surfaces only receive committed pixels.

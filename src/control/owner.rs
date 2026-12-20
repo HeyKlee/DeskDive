@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use crate::desktop::{InputEvent, InputKind, InputSource};
 use crate::models::{BrainEvent, BrainInput, BudgetGuard, Ctx, Output, Pcm, SpeechEvent};
-use crate::overlay::{HudContext, HudCue, HudCueKind, HudPhase, OverlayEvent, PillState, Scene};
+use crate::overlay::{
+    HudContext, HudCue, HudCueKind, HudPhase, HudStatus, OverlayEvent, PillState, Scene,
+};
 
 use super::{work::Work, *};
 use SessionState::*;
