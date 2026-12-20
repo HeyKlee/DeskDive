@@ -124,6 +124,8 @@ msg_keys! {
     StatusRunning,
     StatusPaused,
     StatusStopped,
+    StatusFinished,
+    StatusCancelled,
     BtnConfirm,
     BtnCancel,
     BtnStop,
@@ -585,7 +587,7 @@ mod tests {
 
     #[test]
     fn all_395_keys_have_clean_translations_and_ascii_fallbacks() {
-        assert_eq!(MsgKey::ALL.len(), 395);
+        assert_eq!(MsgKey::ALL.len(), 397);
         for &key in MsgKey::ALL {
             let expected_slots = slots(I18nCatalog::new(Locale::En).text(key));
             for locale in Locale::ALL {

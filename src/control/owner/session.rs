@@ -254,10 +254,13 @@ impl Owner {
         cause: ControlError,
     ) -> Result<(), ControlError> {
         let elapsed_ms = self.turn_elapsed_ms();
-        let show_lifecycle = self.hud_command.is_some();
+        let show_lifecycle = self.hud_command.is_some() || self.command_origin.is_some();
+        let was_cancelled = matches!(&cause, ControlError::Model(ModelError::Cancelled));
         let lifecycle: Option<fn(u64) -> HudStatus> = match state {
             Terminated => Some(|elapsed_ms| HudStatus::Stopped { elapsed_ms }),
-            Paused | Editing => Some(|elapsed_ms| HudStatus::Cancelled { elapsed_ms }),
+            Paused | Editing if was_cancelled => {
+                Some(|elapsed_ms| HudStatus::Cancelled { elapsed_ms })
+            }
             _ => None,
         };
         if matches!(state, Paused | Terminated | Editing) {

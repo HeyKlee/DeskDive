@@ -208,7 +208,7 @@ pub(in crate::overlay) struct Cues {
 pub(in crate::overlay) struct Animation {
     pub partial: String,
     phase: Option<(HudPhase, Instant)>,
-    status: Option<(String, Instant)>,
+    status: Option<(HudStatus, Instant)>,
     target: Option<(HudTarget, Instant)>,
     finished: Option<Instant>,
     drag: Option<(Point, Point, Instant)>,
@@ -219,7 +219,7 @@ pub(in crate::overlay) struct Animation {
 impl Animation {
     pub(super) fn accept(&mut self, state: &PillState, cue: HudCue, partial_canvas: bool) {
         if let HudCueKind::Status(status) = cue.kind {
-            self.status = Some((status.label(), cue.at));
+            self.status = Some((status, cue.at));
             return;
         }
         if *state == PillState::Listening {
@@ -292,8 +292,8 @@ impl Animation {
             .is_some()
     }
 
-    pub(super) fn status(&self) -> Option<&str> {
-        self.status.as_ref().map(|(text, _)| text.as_str())
+    pub(super) fn status(&self) -> Option<&HudStatus> {
+        self.status.as_ref().map(|(status, _)| status)
     }
 
     pub(super) fn active(&self) -> bool {
@@ -581,7 +581,19 @@ impl Animation {
 }
 
 impl HudStatus {
-    fn label(&self) -> String {
+    pub(super) fn label(&self, locale: crate::i18n::Locale) -> String {
+        use crate::i18n::{I18nCatalog, MsgKey};
+        let catalog = I18nCatalog::new(locale);
+        let (key, elapsed_ms) = match self {
+            Self::Finished { elapsed_ms } => (MsgKey::StatusFinished, elapsed_ms),
+            Self::Cancelled { elapsed_ms } => (MsgKey::StatusCancelled, elapsed_ms),
+            Self::Stopped { elapsed_ms } => (MsgKey::StatusStopped, elapsed_ms),
+        };
+        format!("{} · {elapsed_ms} ms", catalog.text(key))
+    }
+
+    #[cfg(test)]
+    fn english_label(&self) -> String {
         match self {
             Self::Finished { elapsed_ms } => format!("Finished · {elapsed_ms} ms"),
             Self::Cancelled { elapsed_ms } => format!("Cancelled · {elapsed_ms} ms"),
@@ -609,9 +621,15 @@ mod status_tests {
             false,
         );
 
-        assert_eq!(animation.status(), Some("Finished · 123 ms"));
+        assert_eq!(
+            animation.status().map(HudStatus::english_label),
+            Some("Finished · 123 ms".into())
+        );
         animation.finish_turn();
-        assert_eq!(animation.status(), Some("Finished · 123 ms"));
+        assert_eq!(
+            animation.status().map(HudStatus::english_label),
+            Some("Finished · 123 ms".into())
+        );
         assert!(!animation.expire_status(now + Duration::from_millis(1999)));
         assert!(animation.expire_status(now + STATUS_TTL));
         assert_eq!(animation.status(), None);
@@ -635,7 +653,10 @@ mod status_tests {
                 },
                 false,
             );
-            assert_eq!(animation.status(), Some(expected));
+            assert_eq!(
+                animation.status().map(HudStatus::english_label),
+                Some(expected.into())
+            );
         }
     }
 }

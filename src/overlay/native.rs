@@ -1249,7 +1249,10 @@ impl<S: Surfaces> Hud<S> {
                 PillState::Listening => &self.animation.partial,
                 _ => "",
             };
-            let status = self.animation.status().map(str::to_owned);
+            let status = self
+                .animation
+                .status()
+                .map(|status| status.label(self.options.locale));
             self.pill = Some(self.renderer.pill_with_status(
                 state,
                 layout,
