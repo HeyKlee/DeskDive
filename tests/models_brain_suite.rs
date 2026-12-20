@@ -3182,6 +3182,42 @@ async fn openai_rejects_non_string_tool_call_id() {
 }
 
 #[tokio::test]
+async fn openai_compat_assigns_a_stable_id_when_a_tool_call_omits_one() {
+    let listener = bind().await;
+    let model = brain::build(&profile(&listener, "openai-compat"), None).unwrap();
+    let server = tokio::spawn(async move {
+        let delta = json!({
+            "tool_calls": [{
+                "index": 0,
+                "type": "function",
+                "function": {"name": "inspect", "arguments": "{}"}
+            }]
+        });
+        Request::read(&listener).await.chat(&[delta], "tool_calls").await;
+        let request = Request::read(&listener).await;
+        assert_eq!(request.json()["messages"][2]["tool_call_id"], "deskdive-call-0");
+        request
+            .chat(&[json!({"content":"done"})], "stop")
+            .await;
+    });
+    let events = run(
+        &*model,
+        vec![
+            BrainInput::Text("inspect".into()),
+            frame(1, 4, 4),
+            tool_result("deskdive-call-0"),
+        ],
+    )
+    .await;
+    assert!(matches!(
+        events.first(),
+        Some(BrainEvent::Update { envelope, .. }) if envelope.command_id == "deskdive-call-0"
+    ));
+    assert!(events.ends_with(&[BrainEvent::TextDelta("done".into()), BrainEvent::Finished]));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn live_sends_immediately_eligible_screenshot_before_eof() {
     let listener = bind().await;
     let live = brain::build(&live_profile(&listener), Some("live-test")).unwrap();

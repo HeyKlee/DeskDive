@@ -311,6 +311,16 @@ impl Codec for Protocol {
                 "Chat stream ended before completion".into(),
             ));
         }
+        // A few OpenAI-compatible servers omit the optional streaming tool-call
+        // id for a single call. The call is still unambiguous by its index, and
+        // the follow-up tool result needs a stable id. Keep strict decoding for
+        // non-string ids, but give an otherwise valid call a local wire id.
+        let mut reply = reply;
+        for (index, call) in reply.calls.iter_mut() {
+            if call.id.trim().is_empty() {
+                call.id = format!("deskdive-call-{index}");
+            }
+        }
         let mut assistant = match self {
             Self::Anthropic { .. } => anthropic::assistant(&reply)?,
             Self::Ollama { .. } => ollama::assistant(&reply)?,
