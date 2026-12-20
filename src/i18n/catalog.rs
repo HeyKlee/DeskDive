@@ -3477,7 +3477,7 @@ pub fn lookup_ascii(locale: Locale, key: MsgKey) -> &'static str {
             "Cancelled",
             "Yi quxiao",
             "Kyanseru zumi",
-            "Chwiso됨",
+            "Chwiso",
             "Cancelado",
             "Cancelado",
             "Otmeneno",
